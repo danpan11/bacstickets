@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/estilos.css">
+  <script src="js/qrcode.js"></script>
 </head>
 <body class="cargando">
   <header id="cabecera" class="cabecera"></header>
@@ -53,7 +54,6 @@
   <script type="module">
     import { requireUser, db, EVENTO, esc, euros, fechaHora, extraerCodigo, formatearCodigo, urlValidacion, toast } from "./js/app.js";
     import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import QRCode from "https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm";
 
     await requireUser();
     const params = new URLSearchParams(location.search);
@@ -145,7 +145,7 @@
       };
     } catch (e) {
       console.error("Error generando la imagen", e);
-      $("img-generando").textContent = "No se pudo generar la imagen del QR. Puedes enviar el código con «Copiar mensaje».";
+      $("img-generando").textContent = `No se pudo generar la imagen del QR (${e.message}). Puedes enviar el código con «Copiar mensaje».`;
     }
 
     // España por defecto: 9 dígitos empezando por 6/7/8/9 -> +34
@@ -208,20 +208,30 @@
       texto(EVENTO.lugar, 680, '600 36px "Montserrat"', 36);
 
       // QR sobre fondo blanco (máximo contraste para escanear)
-      const qrUrl = await QRCode.toDataURL(urlValidacion(t.codigo), {
-        errorCorrectionLevel: "M", margin: 1, width: 540, color: { dark: "#000000", light: "#ffffff" },
-      });
-      const img = new Image();
-      img.src = qrUrl;
-      await img.decode();
       const lado = 580, qx = (W - lado) / 2, qy = 720;
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.roundRect(qx, qy, lado, lado, 28);
+      if (ctx.roundRect) ctx.roundRect(qx, qy, lado, lado, 28);
+      else ctx.rect(qx, qy, lado, lado);
       ctx.fill();
-      ctx.drawImage(img, qx + 20, qy + 20, lado - 40, lado - 40);
 
-      texto(formatearCodigo(t.codigo), 1400, '800 66px ui-monospace, "SF Mono", Menlo, monospace', 66);
+      const qr = qrcode(0, "M"); // js/qrcode.js (local, sin dependencias externas)
+      qr.addData(urlValidacion(t.codigo));
+      qr.make();
+      const n = qr.getModuleCount();
+      const zona = lado - 60;               // margen blanco de 30px
+      const celda = Math.floor(zona / n);
+      const off = Math.round(qx + (lado - celda * n) / 2);
+      const offY = Math.round(qy + (lado - celda * n) / 2);
+      ctx.fillStyle = "#000000";
+      for (let r = 0; r < n; r++) {
+        for (let col = 0; col < n; col++) {
+          if (qr.isDark(r, col)) ctx.fillRect(off + col * celda, offY + r * celda, celda, celda);
+        }
+      }
+
+      const tam = t.codigo.length <= 4 ? 110 : 66;
+      texto(formatearCodigo(t.codigo), 1405, `800 ${tam}px ui-monospace, "SF Mono", Menlo, monospace`, tam);
       texto(`Entrada de: ${t.nombre}`, 1465, '600 40px "Montserrat"', 40);
       ctx.font = '500 30px "Montserrat"';
       ctx.fillStyle = "#bfae86";

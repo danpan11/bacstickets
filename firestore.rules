@@ -39,7 +39,7 @@ service cloud.firestore {
       // Si el código ya existe, esto sería un "update" y se rechaza abajo,
       // así que una venta nunca puede sobrescribir otra.
       allow create: if esMiembro()
-        && codigo.matches('^[A-HJ-NP-Z2-9]{12}$')
+        && codigo.matches('^[A-HJ-NP-Z2-9]{4}$')
         && request.resource.data.keys().hasOnly([
              'codigo', 'nombre', 'telefono', 'email', 'notas', 'precio',
              'vendedorUid', 'vendedorNombre', 'creadaEn',

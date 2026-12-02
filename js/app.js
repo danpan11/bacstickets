@@ -25,16 +25,18 @@ export const usuarioAEmail = (u) => `${normalizarUsuario(u)}@${DOMINIO_USUARIOS}
 
 // ---------- Códigos de entrada ----------
 // 32 caracteres sin ambiguos (sin 0/O, 1/I). 256 % 32 === 0, así que no hay sesgo.
+// 4 caracteres = 32^4 ≈ 1 millón de combinaciones, de sobra para ~100 entradas.
+// Se aceptan también los códigos antiguos de 12 caracteres.
 const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export const REGEX_CODIGO = /^[A-HJ-NP-Z2-9]{12}$/;
+export const REGEX_CODIGO = /^([A-HJ-NP-Z2-9]{4}|[A-HJ-NP-Z2-9]{12})$/;
 
-export function generarCodigo(n = 12) {
+export function generarCodigo(n = 4) {
   const bytes = new Uint8Array(n);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => ALFABETO[b % 32]).join("");
 }
 
-// "ABCDEFGHJKLM" -> "ABCD-EFGH-JKLM" (solo para mostrar)
+// "ABCD" -> "ABCD"; antiguos "ABCDEFGHJKLM" -> "ABCD-EFGH-JKLM" (solo para mostrar)
 export const formatearCodigo = (c) => String(c).match(/.{1,4}/g).join("-");
 
 // Acepta la URL completa del QR, el código con guiones/espacios o en minúsculas

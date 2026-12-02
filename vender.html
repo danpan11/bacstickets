@@ -54,7 +54,7 @@
       try {
         // Código único: si por casualidad existe, genera otro
         let codigo;
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 20; i++) {
           codigo = generarCodigo();
           if (!(await conTiempoLimite(getDoc(doc(db, "tickets", codigo)))).exists()) break;
         }
