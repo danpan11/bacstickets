@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Ventas · BACS y Amigos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body class="cargando">
+  <header id="cabecera" class="cabecera"></header>
+  <main class="contenedor">
+    <h1 class="titulo-script" style="font-size:3rem;text-align:center;margin-bottom:20px">Ventas</h1>
+
+    <section class="stats">
+      <div class="tarjeta stat"><div class="valor texto-oro" id="st-total">0</div><div class="etiqueta">Entradas vendidas</div></div>
+      <div class="tarjeta stat"><div class="valor texto-oro" id="st-dinero">0 €</div><div class="etiqueta">Total recaudado</div></div>
+      <div class="tarjeta stat"><div class="valor texto-oro" id="st-validadas">0</div><div class="etiqueta">Validadas en puerta</div></div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Ventas por usuario</h2>
+      <div class="tabla-scroll">
+        <table>
+          <thead><tr><th>Usuario</th><th>Entradas</th><th>Importe</th><th style="width:40%"></th></tr></thead>
+          <tbody id="por-usuario"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="tarjeta">
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+        <h2 style="margin:0">Todas las ventas</h2>
+        <input id="buscar" type="search" placeholder="Buscar nombre, código, vendedor…" style="max-width:320px;margin:0">
+      </div>
+      <div class="tabla-scroll" style="margin-top:14px">
+        <table>
+          <thead>
+            <tr><th>✔</th><th>Código</th><th>Nombre</th><th>Teléfono</th><th>Email</th><th>Notas</th><th>Vendida por</th><th>Fecha</th></tr>
+          </thead>
+          <tbody id="lista"></tbody>
+        </table>
+      </div>
+      <p class="ayuda" id="vacio" hidden>Todavía no hay ventas.</p>
+      <p class="ayuda">Pulsa una fila para volver a ver o reenviar la entrada.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { requireUser, db, esc, euros, fechaHora, formatearCodigo, toast } from "./js/app.js";
+    import { collection, getDocs, onSnapshot, orderBy, query } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    await requireUser();
+    const $ = (id) => document.getElementById(id);
+
+    const usuarios = (await getDocs(collection(db, "users"))).docs.map((d) => ({ uid: d.id, ...d.data() }));
+    let ventas = [];
+
+    // Tiempo real: se actualiza solo cuando alguien vende o valida
+    onSnapshot(
+      query(collection(db, "tickets"), orderBy("creadaEn", "desc")),
+      (snap) => {
+        ventas = snap.docs.map((d) => d.data());
+        pintar();
+      },
+      (e) => { console.error(e); toast("Error cargando ventas", "error"); }
+    );
+
+    $("buscar").addEventListener("input", pintarLista);
+
+    function pintar() {
+      const total = ventas.length;
+      const dinero = ventas.reduce((s, v) => s + (v.precio || 0), 0);
+      const validadas = ventas.filter((v) => v.validada).length;
+      $("st-total").textContent = total;
+      $("st-dinero").textContent = euros(dinero);
+      $("st-validadas").textContent = `${validadas} / ${total}`;
+
+      // Todos los usuarios aparecen (aunque tengan 0), más vendedores ya borrados
+      const porUsuario = new Map(usuarios.map((u) => [u.uid, { nombre: u.nombre, n: 0, importe: 0 }]));
+      for (const v of ventas) {
+        if (!porUsuario.has(v.vendedorUid)) porUsuario.set(v.vendedorUid, { nombre: `${v.vendedorNombre} (borrado)`, n: 0, importe: 0 });
+        const r = porUsuario.get(v.vendedorUid);
+        r.n++; r.importe += v.precio || 0;
+      }
+      const filas = [...porUsuario.values()].sort((a, b) => b.n - a.n);
+      const max = Math.max(1, ...filas.map((f) => f.n));
+      $("por-usuario").innerHTML = filas.map((f) => `
+        <tr>
+          <td>${esc(f.nombre)}</td>
+          <td><strong>${f.n}</strong></td>
+          <td>${euros(f.importe)}</td>
+          <td><div class="barra"><span style="width:${(f.n / max) * 100}%"></span></div></td>
+        </tr>`).join("");
+
+      pintarLista();
+    }
+
+    function pintarLista() {
+      const q = $("buscar").value.trim().toLowerCase().replace(/-/g, "");
+      const lista = q
+        ? ventas.filter((v) => [v.nombre, v.codigo, v.vendedorNombre, v.telefono, v.email, v.notas]
+            .some((x) => String(x || "").toLowerCase().replace(/-/g, "").includes(q)))
+        : ventas;
+      $("vacio").hidden = ventas.length > 0;
+      $("lista").innerHTML = lista.map((v) => `
+        <tr class="clicable" data-c="${esc(v.codigo)}" title="${v.validada ? `Validada ${esc(fechaHora(v.validadaEn))} por ${esc(v.validadaPor)}` : "Pendiente"}">
+          <td>${v.validada ? '<span class="check">✔</span>' : '<span class="pendiente">—</span>'}</td>
+          <td class="codigo">${esc(formatearCodigo(v.codigo))}</td>
+          <td>${esc(v.nombre)}</td>
+          <td>${esc(v.telefono)}</td>
+          <td>${esc(v.email)}</td>
+          <td class="notas">${esc(v.notas)}</td>
+          <td>${esc(v.vendedorNombre)}</td>
+          <td style="white-space:nowrap">${esc(fechaHora(v.creadaEn))}</td>
+        </tr>`).join("");
+    }
+
+    $("lista").addEventListener("click", (e) => {
+      const tr = e.target.closest("tr[data-c]");
+      if (tr) location.href = `entrada.html?c=${encodeURIComponent(tr.dataset.c)}`;
+    });
+  </script>
+</body>
+</html>

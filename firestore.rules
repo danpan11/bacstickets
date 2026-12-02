@@ -1,0 +1,73 @@
+rules_version = '2';
+
+// Pega este archivo en Firebase Console > Firestore Database > Reglas > Publicar.
+// Solo los usuarios con documento en /users pueden leer o escribir algo.
+// Cualquier cuenta creada por fuera (sin documento en /users) no ve nada.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function perfilRef() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function esMiembro() {
+      return request.auth != null && exists(perfilRef());
+    }
+    function perfil() {
+      return get(perfilRef()).data;
+    }
+    function esAdmin() {
+      return esMiembro() && perfil().role == 'admin';
+    }
+    function textoOpcional(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    match /users/{uid} {
+      allow read: if esMiembro();
+      allow create, update: if esAdmin()
+        && request.resource.data.role in ['admin', 'vendedor']
+        && request.resource.data.nombre is string
+        && request.resource.data.usuario is string;
+      // Un admin no puede borrarse a sí mismo
+      allow delete: if esAdmin() && uid != request.auth.uid;
+    }
+
+    match /tickets/{codigo} {
+      allow read: if esMiembro();
+
+      // Crear venta: el vendedor es quien está conectado.
+      // Si el código ya existe, esto sería un "update" y se rechaza abajo,
+      // así que una venta nunca puede sobrescribir otra.
+      allow create: if esMiembro()
+        && codigo.matches('^[A-HJ-NP-Z2-9]{12}$')
+        && request.resource.data.keys().hasOnly([
+             'codigo', 'nombre', 'telefono', 'email', 'notas', 'precio',
+             'vendedorUid', 'vendedorNombre', 'creadaEn',
+             'validada', 'validadaPor', 'validadaEn'])
+        && request.resource.data.codigo == codigo
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() > 0
+        && request.resource.data.nombre.size() <= 120
+        && textoOpcional(request.resource.data.telefono, 40)
+        && textoOpcional(request.resource.data.email, 120)
+        && textoOpcional(request.resource.data.notas, 1000)
+        && request.resource.data.precio is number
+        && request.resource.data.vendedorUid == request.auth.uid
+        && request.resource.data.vendedorNombre == perfil().nombre
+        && request.resource.data.creadaEn == request.time
+        && request.resource.data.validada == false;
+
+      // Validar: solo se puede pasar de "no validada" a "validada", una vez.
+      allow update: if esMiembro()
+        && resource.data.validada == false
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['validada', 'validadaPor', 'validadaEn'])
+        && request.resource.data.validada == true
+        && request.resource.data.validadaPor == perfil().nombre
+        && request.resource.data.validadaEn == request.time;
+
+      // Borrar ventas (botón "Borrar todas las ventas"): solo admin
+      allow delete: if esAdmin();
+    }
+  }
+}

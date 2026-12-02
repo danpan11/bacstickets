@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Validar entrada · BACS y Amigos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body class="cargando">
+  <header id="cabecera" class="cabecera"></header>
+  <main class="contenedor estrecho">
+    <h1 class="titulo-script" style="font-size:3rem;text-align:center;margin-bottom:16px">Validar entrada</h1>
+
+    <!-- 1. Escanear -->
+    <section id="paso-escanear" class="tarjeta centrado">
+      <div id="lector"></div>
+      <button class="btn btn-oro btn-grande" id="btn-camara" type="button" style="width:100%">📷 Escanear QR</button>
+      <button class="btn btn-borde" id="btn-parar" type="button" style="width:100%" hidden>Parar cámara</button>
+      <p class="ayuda">También puedes escanear el QR con la cámara normal del móvil: se abrirá esta página directamente.</p>
+      <form id="manual" style="margin-top:18px;text-align:left">
+        <label>…o escribe el código
+          <input name="codigo" placeholder="ABCD-EFGH-JKLM" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn btn-borde" type="submit" style="width:100%">Buscar</button>
+      </form>
+    </section>
+
+    <!-- 2. Confirmar -->
+    <section id="paso-confirmar" class="tarjeta centrado" hidden>
+      <h2>¿Validar esta entrada?</h2>
+      <dl class="ficha" id="ficha"></dl>
+      <div class="acciones">
+        <button class="btn btn-oro btn-grande" id="btn-validar" type="button">✔ Validar entrada</button>
+        <button class="btn btn-borde" id="btn-cancelar" type="button">Cancelar</button>
+      </div>
+    </section>
+
+    <!-- 3. Resultado -->
+    <section id="paso-resultado" class="tarjeta resultado" hidden>
+      <div class="icono-resultado" id="res-icono"></div>
+      <h2 id="res-titulo"></h2>
+      <p id="res-detalle" class="ayuda"></p>
+      <dl class="ficha" id="res-ficha"></dl>
+      <button class="btn btn-oro btn-grande" id="btn-otra" type="button" style="width:100%">📷 Escanear otra</button>
+    </section>
+  </main>
+
+  <script type="module">
+    import { requireUser, db, esc, fechaHora, extraerCodigo, formatearCodigo, toast } from "./js/app.js";
+    import { doc, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const perfil = await requireUser();
+    const $ = (id) => document.getElementById(id);
+    let lector = null;
+    let codigoActual = null;
+    let procesando = false;
+
+    const mostrarPaso = (p) => ["escanear", "confirmar", "resultado"].forEach((x) => ($(`paso-${x}`).hidden = x !== p));
+
+    const fichaHtml = (t) => `
+      <dt>Código</dt><dd>${esc(formatearCodigo(t.codigo))}</dd>
+      <dt>Nombre</dt><dd>${esc(t.nombre)}</dd>
+      ${t.notas ? `<dt>Notas</dt><dd style="white-space:pre-wrap">${esc(t.notas)}</dd>` : ""}
+      <dt>Vendida por</dt><dd>${esc(t.vendedorNombre)}</dd>`;
+
+    function resultado(tipo, titulo, detalle, t) {
+      const iconos = { ok: "✔", ya: "!", mal: "✕" };
+      $("paso-resultado").className = `tarjeta resultado ${tipo}`;
+      $("res-icono").textContent = iconos[tipo];
+      $("res-titulo").textContent = titulo;
+      $("res-detalle").textContent = detalle || "";
+      $("res-ficha").innerHTML = t ? fichaHtml(t) : "";
+      mostrarPaso("resultado");
+      if (navigator.vibrate) navigator.vibrate(tipo === "ok" ? 120 : [200, 100, 200]);
+    }
+
+    async function buscar(texto) {
+      await pararCamara();
+      const codigo = extraerCodigo(texto);
+      if (!codigo) return resultado("mal", "QR no válido", "Este código no es una entrada de BACS y Amigos.");
+      const snap = await getDoc(doc(db, "tickets", codigo));
+      if (!snap.exists()) return resultado("mal", "Entrada no encontrada", formatearCodigo(codigo));
+      const t = snap.data();
+      if (t.validada) {
+        return resultado("ya", "Ya validada", `Validada el ${fechaHora(t.validadaEn)} por ${t.validadaPor}`, t);
+      }
+      codigoActual = codigo;
+      $("ficha").innerHTML = fichaHtml(t);
+      mostrarPaso("confirmar");
+    }
+
+    $("btn-validar").onclick = async () => {
+      const btn = $("btn-validar");
+      btn.disabled = true;
+      try {
+        const res = await runTransaction(db, async (tx) => {
+          const ref = doc(db, "tickets", codigoActual);
+          const s = await tx.get(ref);
+          if (!s.exists()) return { estado: "no" };
+          const t = s.data();
+          if (t.validada) return { estado: "ya", t };
+          tx.update(ref, { validada: true, validadaPor: perfil.nombre, validadaEn: serverTimestamp() });
+          return { estado: "ok", t };
+        });
+        if (res.estado === "ok") resultado("ok", "ENTRADA VÁLIDA", "¡Bienvenido/a!", res.t);
+        else if (res.estado === "ya") resultado("ya", "Ya validada", `Validada el ${fechaHora(res.t.validadaEn)} por ${res.t.validadaPor}`, res.t);
+        else resultado("mal", "Entrada no encontrada");
+      } catch (e) {
+        console.error(e);
+        toast("No se pudo validar. Revisa la conexión.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    // ---------- Cámara ----------
+    async function arrancarCamara() {
+      try {
+        lector = lector || new Html5Qrcode("lector");
+        await lector.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 250, height: 250 } },
+          (texto) => {
+            if (procesando) return; // el lector dispara varias veces por segundo
+            procesando = true;
+            buscar(texto).finally(() => (procesando = false));
+          }
+        );
+        $("btn-camara").hidden = true;
+        $("btn-parar").hidden = false;
+      } catch (e) {
+        console.error(e);
+        toast("No se pudo abrir la cámara. Revisa los permisos.", "error");
+      }
+    }
+    async function pararCamara() {
+      if (lector && lector.isScanning) await lector.stop().catch(() => {});
+      $("btn-camara").hidden = false;
+      $("btn-parar").hidden = true;
+    }
+
+    $("btn-camara").onclick = arrancarCamara;
+    $("btn-parar").onclick = pararCamara;
+    $("btn-cancelar").onclick = () => { codigoActual = null; mostrarPaso("escanear"); };
+    $("btn-otra").onclick = () => {
+      codigoActual = null;
+      history.replaceState(null, "", "validar.html");
+      $("manual").reset();
+      mostrarPaso("escanear");
+      arrancarCamara();
+    };
+    $("manual").addEventListener("submit", (e) => { e.preventDefault(); buscar(e.target.codigo.value); });
+
+    // Abierto desde la cámara del móvil: validar.html?c=CODIGO
+    const c = new URLSearchParams(location.search).get("c");
+    if (c) buscar(c);
+  </script>
+</body>
+</html>

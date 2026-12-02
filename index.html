@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>BACS y Amigos · Acceso</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <main class="contenedor estrecho">
+    <section class="hero">
+      <h1 class="titulo-script">BACS<br>y Amigos</h1>
+      <p class="subtitulo-script">(con niños)</p>
+      <div class="linea-oro"></div>
+    </section>
+
+    <form id="login" class="tarjeta" autocomplete="on">
+      <h2>Acceso organizadores</h2>
+      <label>Usuario
+        <input name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      </label>
+      <label>Contraseña
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn btn-oro btn-grande" style="width:100%" type="submit">Entrar</button>
+      <p id="error" class="error" hidden></p>
+    </form>
+    <p class="pie">Solo los usuarios creados por el administrador pueden entrar.</p>
+  </main>
+
+  <script type="module">
+    import { auth, siguienteSegura, usuarioAEmail } from "./js/app.js";
+    import { signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+    const params = new URLSearchParams(location.search);
+    const destino = siguienteSegura(params.get("next"));
+    const form = document.getElementById("login");
+    const err = document.getElementById("error");
+
+    if (params.get("err") === "sin-acceso") {
+      err.textContent = "Este usuario ya no tiene acceso.";
+      err.hidden = false;
+    }
+
+    onAuthStateChanged(auth, (u) => { if (u) location.replace(destino); });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const btn = form.querySelector("button");
+      btn.disabled = true;
+      try {
+        await signInWithEmailAndPassword(auth, usuarioAEmail(form.usuario.value), form.password.value);
+        // onAuthStateChanged redirige
+      } catch (ex) {
+        err.textContent = ex.code === "auth/too-many-requests"
+          ? "Demasiados intentos. Espera unos minutos."
+          : "Usuario o contraseña incorrectos.";
+        err.hidden = false;
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

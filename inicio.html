@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>BACS y Amigos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body class="cargando">
+  <header id="cabecera" class="cabecera"></header>
+  <main class="contenedor">
+    <section class="hero">
+      <p class="saludo">¡Hola, <span id="nombre"></span>!</p>
+      <h1 class="titulo-script">BACS<br>y Amigos</h1>
+      <p class="subtitulo-script">(con niños)</p>
+      <div class="linea-oro"></div>
+      <p class="dato-grande" id="fecha"></p>
+      <p class="dato" id="hora"></p>
+      <p class="dato" id="precio"></p>
+      <p class="dato"><a id="lugar" target="_blank" rel="noopener"></a></p>
+      <div class="linea-oro"></div>
+    </section>
+
+    <div class="acciones">
+      <a class="btn btn-oro btn-grande" href="vender.html">🎟️ Vender entrada</a>
+      <a class="btn btn-borde btn-grande" href="ventas.html">📋 Ver todas las ventas</a>
+      <a class="btn btn-borde btn-grande" href="validar.html">📷 Validar entrada</a>
+      <a class="btn btn-borde" href="admin.html" id="btn-admin" hidden>⚙️ Administración</a>
+    </div>
+  </main>
+
+  <script type="module">
+    import { requireUser, EVENTO } from "./js/app.js";
+    const perfil = await requireUser();
+    document.getElementById("nombre").textContent = perfil.nombre;
+    document.getElementById("fecha").textContent = EVENTO.fecha;
+    document.getElementById("hora").textContent = EVENTO.hora;
+    document.getElementById("precio").textContent = EVENTO.extra;
+    const lugar = document.getElementById("lugar");
+    lugar.textContent = "📍 " + EVENTO.lugar;
+    lugar.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(EVENTO.lugar);
+    if (perfil.role === "admin") document.getElementById("btn-admin").hidden = false;
+  </script>
+</body>
+</html>

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Administración · BACS y Amigos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body class="cargando">
+  <header id="cabecera" class="cabecera"></header>
+  <main class="contenedor" style="max-width:820px">
+    <h1 class="titulo-script" style="font-size:3rem;text-align:center;margin-bottom:20px">Administración</h1>
+
+    <section class="tarjeta">
+      <h2>Datos</h2>
+      <div class="fila-botones">
+        <button class="btn btn-oro" id="btn-exportar" type="button">📊 Exportar Excel</button>
+        <button class="btn btn-peligro" id="btn-borrar" type="button">💣 Borrar todas las ventas</button>
+      </div>
+      <p class="ayuda">"Borrar todas las ventas" elimina todas las entradas vendidas y validadas. Los usuarios no se borran. No se puede deshacer.</p>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Usuarios</h2>
+      <div class="tabla-scroll">
+        <table>
+          <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th></th></tr></thead>
+          <tbody id="usuarios"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <form id="nuevo" class="tarjeta">
+      <h2>Crear usuario</h2>
+      <div class="rejilla-2">
+        <label>Usuario (para entrar)
+          <input name="usuario" required pattern="[a-z0-9._\-]{3,30}" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="maria">
+        </label>
+        <label>Nombre visible
+          <input name="nombre" required maxlength="40" autocomplete="off" placeholder="María">
+        </label>
+        <label>Contraseña
+          <input name="password" type="text" required minlength="8" autocomplete="new-password">
+        </label>
+        <label>Rol
+          <select name="role">
+            <option value="vendedor">Vendedor</option>
+            <option value="admin">Administrador</option>
+          </select>
+        </label>
+      </div>
+      <p class="ayuda">Usuario: minúsculas, números, punto o guion (3–30). Contraseña: mínimo 8 caracteres. Apunta la contraseña y envíasela a la persona; no se puede volver a ver.</p>
+      <button class="btn btn-oro" type="submit">Crear usuario</button>
+      <p id="error" class="error" hidden></p>
+    </form>
+  </main>
+
+  <script type="module">
+    import { requireUser, db, firebaseConfig, esc, fechaHora, formatearCodigo, normalizarUsuario, usuarioAEmail, toast } from "./js/app.js";
+    import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { collection, deleteDoc, doc, getDocs, orderBy, query, serverTimestamp, setDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import * as XLSX from "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs";
+
+    const perfil = await requireUser({ admin: true });
+    const $ = (id) => document.getElementById(id);
+
+    // ---------- Usuarios ----------
+    async function cargarUsuarios() {
+      const snap = await getDocs(collection(db, "users"));
+      const lista = snap.docs.map((d) => ({ uid: d.id, ...d.data() })).sort((a, b) => String(a.usuario || "").localeCompare(String(b.usuario || "")));
+      $("usuarios").innerHTML = lista.map((u) => `
+        <tr>
+          <td>${esc(u.usuario)}</td>
+          <td>${esc(u.nombre)}</td>
+          <td><span class="chip ${u.role === "admin" ? "admin" : ""}">${u.role === "admin" ? "Admin" : "Vendedor"}</span></td>
+          <td style="text-align:right">${u.uid === perfil.uid ? '<span class="ayuda">(tú)</span>'
+            : `<button class="btn btn-peligro btn-peq" data-uid="${esc(u.uid)}" data-nombre="${esc(u.nombre)}" type="button">Eliminar</button>`}</td>
+        </tr>`).join("");
+    }
+    await cargarUsuarios();
+
+    $("usuarios").addEventListener("click", async (e) => {
+      const b = e.target.closest("button[data-uid]");
+      if (!b) return;
+      if (!confirm(`¿Eliminar a ${b.dataset.nombre}? Perderá el acceso inmediatamente. Sus ventas se conservan.`)) return;
+      try {
+        await deleteDoc(doc(db, "users", b.dataset.uid));
+        toast("Usuario eliminado");
+        cargarUsuarios();
+      } catch (ex) {
+        console.error(ex);
+        toast("No se pudo eliminar", "error");
+      }
+    });
+
+    $("nuevo").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const err = $("error");
+      err.hidden = true;
+      const usuario = normalizarUsuario(f.usuario.value);
+      const btn = f.querySelector("button");
+      btn.disabled = true;
+
+      // Una segunda instancia de Firebase crea la cuenta sin cerrar tu sesión de admin
+      const secundaria = initializeApp(firebaseConfig, "alta-" + Date.now());
+      const authSec = initializeAuth(secundaria, { persistence: inMemoryPersistence });
+      try {
+        const cred = await createUserWithEmailAndPassword(authSec, usuarioAEmail(usuario), f.password.value);
+        await setDoc(doc(db, "users", cred.user.uid), {
+          usuario,
+          nombre: f.nombre.value.trim(),
+          role: f.role.value,
+          creadoEn: serverTimestamp(),
+        });
+        await signOut(authSec);
+        toast(`Usuario "${usuario}" creado`);
+        f.reset();
+        cargarUsuarios();
+      } catch (ex) {
+        console.error(ex);
+        err.textContent = {
+          "auth/email-already-in-use": "Ese usuario ya existe. Si lo eliminaste antes, bórralo también en Firebase Console > Authentication o usa otro nombre.",
+          "auth/weak-password": "La contraseña es demasiado débil.",
+          "auth/invalid-email": "Nombre de usuario no válido.",
+        }[ex.code] || "No se pudo crear el usuario.";
+        err.hidden = false;
+      } finally {
+        btn.disabled = false;
+        deleteApp(secundaria).catch(() => {});
+      }
+    });
+
+    // ---------- Exportar Excel ----------
+    async function exportar() {
+      const ventas = (await getDocs(query(collection(db, "tickets"), orderBy("creadaEn", "asc")))).docs.map((d) => d.data());
+      const filas = ventas.map((v) => ({
+        "Código": formatearCodigo(v.codigo),
+        "Nombre": v.nombre,
+        "Teléfono": v.telefono,
+        "Email": v.email,
+        "Notas": v.notas,
+        "Precio (€)": v.precio,
+        "Vendida por": v.vendedorNombre,
+        "Fecha de venta": fechaHora(v.creadaEn),
+        "Validada": v.validada ? "Sí" : "No",
+        "Validada por": v.validadaPor || "",
+        "Fecha de validación": fechaHora(v.validadaEn),
+      }));
+
+      const resumen = new Map();
+      for (const v of ventas) {
+        const r = resumen.get(v.vendedorNombre) || { "Usuario": v.vendedorNombre, "Entradas": 0, "Importe (€)": 0, "Validadas": 0 };
+        r["Entradas"]++; r["Importe (€)"] += v.precio || 0; if (v.validada) r["Validadas"]++;
+        resumen.set(v.vendedorNombre, r);
+      }
+      const filasResumen = [...resumen.values()];
+      filasResumen.push({
+        "Usuario": "TOTAL",
+        "Entradas": ventas.length,
+        "Importe (€)": ventas.reduce((s, v) => s + (v.precio || 0), 0),
+        "Validadas": ventas.filter((v) => v.validada).length,
+      });
+
+      const wb = XLSX.utils.book_new();
+      const hojaVentas = XLSX.utils.json_to_sheet(filas, { header: Object.keys(filas[0] || { "Código": "" }) });
+      hojaVentas["!cols"] = [16, 26, 16, 26, 40, 10, 16, 18, 9, 16, 18].map((w) => ({ wch: w }));
+      const hojaResumen = XLSX.utils.json_to_sheet(filasResumen);
+      hojaResumen["!cols"] = [20, 10, 12, 10].map((w) => ({ wch: w }));
+      XLSX.utils.book_append_sheet(wb, hojaVentas, "Ventas");
+      XLSX.utils.book_append_sheet(wb, hojaResumen, "Resumen");
+      XLSX.writeFile(wb, `BACS-ventas-${new Date().toISOString().slice(0, 10)}.xlsx`);
+      return ventas.length;
+    }
+
+    $("btn-exportar").onclick = async () => {
+      try {
+        const n = await exportar();
+        toast(`Excel exportado (${n} ventas)`);
+      } catch (ex) {
+        console.error(ex);
+        toast("No se pudo exportar", "error");
+      }
+    };
+
+    // ---------- Borrar todas las ventas ----------
+    $("btn-borrar").onclick = async () => {
+      const escrito = prompt('Esto borrará TODAS las ventas. Se descargará antes un Excel de copia.\n\nEscribe BORRAR para confirmar:');
+      if (escrito !== "BORRAR") return;
+      try {
+        await exportar(); // copia de seguridad automática
+        const snap = await getDocs(collection(db, "tickets"));
+        for (let i = 0; i < snap.docs.length; i += 400) {
+          const lote = writeBatch(db);
+          snap.docs.slice(i, i + 400).forEach((d) => lote.delete(d.ref));
+          await lote.commit();
+        }
+        toast(`${snap.size} ventas borradas`);
+      } catch (ex) {
+        console.error(ex);
+        toast("No se pudo borrar todo. Inténtalo de nuevo.", "error");
+      }
+    };
+  </script>
+</body>
+</html>

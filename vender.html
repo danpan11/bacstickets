@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Vender entrada · BACS y Amigos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body class="cargando">
+  <header id="cabecera" class="cabecera"></header>
+  <main class="contenedor estrecho">
+    <h1 class="titulo-script" style="font-size:3rem;text-align:center">Vender entrada</h1>
+    <p class="centrado dato" id="precio"></p>
+
+    <form id="venta" class="tarjeta">
+      <label>Nombre
+        <input name="nombre" maxlength="120" required autocomplete="off">
+      </label>
+      <label>Teléfono <span class="opcional">(opcional)</span>
+        <input name="telefono" type="tel" maxlength="40" inputmode="tel" autocomplete="off" placeholder="600 123 456">
+      </label>
+      <label>Email <span class="opcional">(opcional)</span>
+        <input name="email" type="email" maxlength="120" autocomplete="off">
+      </label>
+      <label>Notas <span class="opcional">(opcional)</span>
+        <textarea name="notas" maxlength="1000" placeholder="Ej.: 2 adultos y 1 niño, pagado por Bizum…"></textarea>
+      </label>
+      <button class="btn btn-oro btn-grande" style="width:100%" type="submit">Generar entrada</button>
+      <p id="error" class="error" hidden></p>
+    </form>
+    <p class="centrado"><a href="inicio.html">← Volver</a></p>
+  </main>
+
+  <script type="module">
+    import { requireUser, db, EVENTO, generarCodigo } from "./js/app.js";
+    import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const perfil = await requireUser();
+    document.getElementById("precio").textContent = `${EVENTO.precio}€ por entrada`;
+
+    const form = document.getElementById("venta");
+    const err = document.getElementById("error");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const btn = form.querySelector("button");
+      btn.disabled = true;
+      btn.textContent = "Generando…";
+      try {
+        // Código único: si por casualidad existe, genera otro
+        let codigo;
+        for (let i = 0; i < 5; i++) {
+          codigo = generarCodigo();
+          if (!(await getDoc(doc(db, "tickets", codigo))).exists()) break;
+        }
+        await setDoc(doc(db, "tickets", codigo), {
+          codigo,
+          nombre: form.nombre.value.trim(),
+          telefono: form.telefono.value.trim(),
+          email: form.email.value.trim(),
+          notas: form.notas.value.trim(),
+          precio: EVENTO.precio,
+          vendedorUid: perfil.uid,
+          vendedorNombre: perfil.nombre,
+          creadaEn: serverTimestamp(),
+          validada: false,
+          validadaPor: null,
+          validadaEn: null,
+        });
+        location.href = `entrada.html?c=${codigo}&nueva=1`;
+      } catch (ex) {
+        console.error(ex);
+        err.textContent = "No se pudo guardar la venta. Revisa la conexión e inténtalo de nuevo.";
+        err.hidden = false;
+        btn.disabled = false;
+        btn.textContent = "Generar entrada";
+      }
+    });
+  </script>
+</body>
+</html>

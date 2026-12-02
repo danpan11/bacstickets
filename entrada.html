@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Entrada · BACS y Amigos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body class="cargando">
+  <header id="cabecera" class="cabecera"></header>
+  <main class="contenedor estrecho">
+    <div id="cargando" class="centrado ayuda">Generando entrada…</div>
+    <div id="no-existe" class="tarjeta centrado" hidden>
+      <h2>Entrada no encontrada</h2>
+      <p><a href="ventas.html">Ver todas las ventas</a></p>
+    </div>
+
+    <section id="contenido" hidden>
+      <p class="centrado dato" id="aviso-nueva" hidden>✅ ¡Venta registrada!</p>
+      <img id="entrada-img" class="entrada-img" alt="Entrada con código QR">
+      <p class="codigo-grande" id="codigo"></p>
+      <p class="centrado ayuda" id="estado"></p>
+
+      <div class="tarjeta">
+        <div class="acciones">
+          <button class="btn btn-oro btn-grande" id="btn-compartir" type="button" hidden>📤 Enviar por WhatsApp</button>
+          <button class="btn btn-borde" id="btn-copiar-img" type="button">🖼️ Copiar imagen</button>
+          <button class="btn btn-borde" id="btn-copiar-txt" type="button">📋 Copiar mensaje con el código</button>
+          <a class="btn btn-borde" id="btn-wa" target="_blank" rel="noopener" hidden>💬 Abrir chat de WhatsApp</a>
+          <a class="btn btn-borde" id="btn-descargar" download>⬇️ Descargar imagen</a>
+        </div>
+        <p class="ayuda centrado" style="margin-bottom:0">
+          En el móvil también puedes mantener pulsada la imagen para copiarla o compartirla.
+        </p>
+      </div>
+
+      <div class="tarjeta">
+        <dl class="ficha" id="ficha"></dl>
+      </div>
+
+      <div class="fila-botones" style="justify-content:center">
+        <a class="btn btn-oro" href="vender.html">🎟️ Vender otra</a>
+        <a class="btn btn-borde" href="ventas.html">📋 Ver ventas</a>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { requireUser, db, EVENTO, esc, euros, fechaHora, extraerCodigo, formatearCodigo, urlValidacion, toast } from "./js/app.js";
+    import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import QRCode from "https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm";
+
+    await requireUser();
+    const params = new URLSearchParams(location.search);
+    const codigo = extraerCodigo(params.get("c"));
+    const $ = (id) => document.getElementById(id);
+
+    const snap = codigo ? await getDoc(doc(db, "tickets", codigo)) : null;
+    $("cargando").hidden = true;
+    if (!snap || !snap.exists()) {
+      $("no-existe").hidden = false;
+      throw new Error("no existe");
+    }
+    const t = snap.data();
+
+    // ---------- Imagen de la entrada ----------
+    const blob = await dibujarEntrada(t);
+    const archivo = new File([blob], `entrada-${codigo}.png`, { type: "image/png" });
+    const urlImg = URL.createObjectURL(blob);
+    $("entrada-img").src = urlImg;
+    $("btn-descargar").href = urlImg;
+    $("btn-descargar").download = `entrada-BACS-${codigo}.png`;
+
+    $("codigo").textContent = formatearCodigo(codigo);
+    $("estado").textContent = t.validada
+      ? `✔ Validada el ${fechaHora(t.validadaEn)} por ${t.validadaPor}`
+      : "Pendiente de validar";
+    if (params.get("nueva")) $("aviso-nueva").hidden = false;
+
+    $("ficha").innerHTML = `
+      <dt>Nombre</dt><dd>${esc(t.nombre)}</dd>
+      ${t.telefono ? `<dt>Teléfono</dt><dd>${esc(t.telefono)}</dd>` : ""}
+      ${t.email ? `<dt>Email</dt><dd>${esc(t.email)}</dd>` : ""}
+      ${t.notas ? `<dt>Notas</dt><dd style="white-space:pre-wrap">${esc(t.notas)}</dd>` : ""}
+      <dt>Precio</dt><dd>${euros(t.precio)}</dd>
+      <dt>Vendida por</dt><dd>${esc(t.vendedorNombre)}</dd>
+      <dt>Fecha</dt><dd>${esc(fechaHora(t.creadaEn))}</dd>`;
+
+    const mensaje =
+      `¡Hola ${t.nombre}! 🎤✨\n` +
+      `Esta es tu entrada para *${EVENTO.nombre} ${EVENTO.subtitulo}*\n` +
+      `📅 ${EVENTO.fecha} · ${EVENTO.hora}\n` +
+      `📍 ${EVENTO.lugar}\n` +
+      `🎟️ Código: *${formatearCodigo(codigo)}*\n` +
+      `Enseña el código QR en la entrada. ¡Te esperamos!`;
+
+    // ---------- Botones ----------
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+      $("btn-compartir").hidden = false;
+      $("btn-compartir").onclick = async () => {
+        try {
+          await navigator.share({ files: [archivo], text: mensaje });
+        } catch (e) {
+          if (e.name !== "AbortError") toast("No se pudo compartir", "error");
+        }
+      };
+    }
+
+    $("btn-copiar-img").onclick = async () => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        toast("Imagen copiada. Pégala en WhatsApp.");
+      } catch {
+        toast("Tu navegador no permite copiar imágenes. Mantén pulsada la imagen o descárgala.", "error");
+      }
+    };
+
+    $("btn-copiar-txt").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(mensaje);
+        toast("Mensaje copiado");
+      } catch {
+        toast("No se pudo copiar", "error");
+      }
+    };
+
+    const tel = telefonoWhatsApp(t.telefono);
+    if (tel) {
+      $("btn-wa").hidden = false;
+      $("btn-wa").href = `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}`;
+    }
+
+    // España por defecto: 9 dígitos empezando por 6/7/8/9 -> +34
+    function telefonoWhatsApp(tel) {
+      let d = String(tel || "").replace(/\D/g, "");
+      if (d.startsWith("00")) d = d.slice(2);
+      if (d.length === 9 && /^[6-9]/.test(d)) d = "34" + d;
+      return d.length >= 10 ? d : null;
+    }
+
+    async function dibujarEntrada(t) {
+      await Promise.all([
+        document.fonts.load('150px "Kaushan Script"'),
+        document.fonts.load('800 54px "Montserrat"'),
+        document.fonts.load('600 40px "Montserrat"'),
+      ]).catch(() => {});
+
+      const W = 1080, H = 1560;
+      const c = document.createElement("canvas");
+      c.width = W; c.height = H;
+      const ctx = c.getContext("2d");
+
+      ctx.fillStyle = "#050505";
+      ctx.fillRect(0, 0, W, H);
+      for (const [x, y, r, a] of [[0, 0, 800, 0.45], [W, 0, 800, 0.45], [0, H, 650, 0.3], [W, H, 650, 0.3]]) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(255,190,70,${a})`);
+        g.addColorStop(1, "rgba(255,190,70,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      const oro = (y1, y2) => {
+        const g = ctx.createLinearGradient(0, y1, 0, y2);
+        g.addColorStop(0, "#fff4c2"); g.addColorStop(0.35, "#f7d36b");
+        g.addColorStop(0.6, "#d9a23a"); g.addColorStop(0.85, "#a8701a"); g.addColorStop(1, "#f2cf6e");
+        return g;
+      };
+      const texto = (s, y, font, size, maxW = W - 120) => {
+        ctx.font = font;
+        ctx.fillStyle = oro(y - size, y + size * 0.2);
+        ctx.fillText(s, W / 2, y, maxW);
+      };
+
+      ctx.textAlign = "center";
+      ctx.shadowColor = "rgba(255,180,60,0.45)";
+      ctx.shadowBlur = 24;
+      texto("BACS", 210, '150px "Kaushan Script"', 150);
+      texto("y Amigos", 345, '115px "Kaushan Script"', 115);
+      texto(EVENTO.subtitulo, 430, '62px "Kaushan Script"', 62);
+      ctx.shadowBlur = 0;
+
+      const linea = ctx.createLinearGradient(120, 0, W - 120, 0);
+      linea.addColorStop(0, "rgba(245,200,76,0)"); linea.addColorStop(0.5, "#fff1b8"); linea.addColorStop(1, "rgba(245,200,76,0)");
+      ctx.fillStyle = linea;
+      ctx.fillRect(120, 478, W - 240, 3);
+
+      texto(EVENTO.fecha, 560, '800 56px "Montserrat"', 56);
+      texto(`${EVENTO.hora} · ${EVENTO.extra}`, 625, '600 40px "Montserrat"', 40);
+      texto(EVENTO.lugar, 680, '600 36px "Montserrat"', 36);
+
+      // QR sobre fondo blanco (máximo contraste para escanear)
+      const qrUrl = await QRCode.toDataURL(urlValidacion(t.codigo), {
+        errorCorrectionLevel: "M", margin: 1, width: 540, color: { dark: "#000000", light: "#ffffff" },
+      });
+      const img = new Image();
+      img.src = qrUrl;
+      await img.decode();
+      const lado = 580, qx = (W - lado) / 2, qy = 720;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.roundRect(qx, qy, lado, lado, 28);
+      ctx.fill();
+      ctx.drawImage(img, qx + 20, qy + 20, lado - 40, lado - 40);
+
+      texto(formatearCodigo(t.codigo), 1400, '800 66px ui-monospace, "SF Mono", Menlo, monospace', 66);
+      texto(`Entrada de: ${t.nombre}`, 1465, '600 40px "Montserrat"', 40);
+      ctx.font = '500 30px "Montserrat"';
+      ctx.fillStyle = "#bfae86";
+      ctx.fillText("Muestra este código QR en la entrada", W / 2, 1520);
+
+      return new Promise((res) => c.toBlob(res, "image/png"));
+    }
+  </script>
+</body>
+</html>
