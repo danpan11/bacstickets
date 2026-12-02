@@ -21,11 +21,12 @@
 
     <section id="contenido" hidden>
       <p class="centrado dato" id="aviso-nueva" hidden>✅ ¡Venta registrada!</p>
-      <img id="entrada-img" class="entrada-img" alt="Entrada con código QR">
+      <img id="entrada-img" class="entrada-img" alt="Entrada con código QR" hidden>
+      <p class="centrado ayuda" id="img-generando">Generando imagen de la entrada…</p>
       <p class="codigo-grande" id="codigo"></p>
       <p class="centrado ayuda" id="estado"></p>
 
-      <div class="tarjeta">
+      <div class="tarjeta" id="bloque-compartir">
         <div class="acciones">
           <button class="btn btn-oro btn-grande" id="btn-compartir" type="button" hidden>📤 Enviar por WhatsApp</button>
           <button class="btn btn-borde" id="btn-copiar-img" type="button">🖼️ Copiar imagen</button>
@@ -42,9 +43,9 @@
         <dl class="ficha" id="ficha"></dl>
       </div>
 
-      <div class="fila-botones" style="justify-content:center">
-        <a class="btn btn-oro" href="vender.html">🎟️ Vender otra</a>
-        <a class="btn btn-borde" href="ventas.html">📋 Ver ventas</a>
+      <div class="acciones">
+        <a class="btn btn-oro btn-grande" href="vender.html">🎟️ Vender otra entrada</a>
+        <a class="btn btn-borde btn-grande" href="ventas.html">📋 Ver todas las entradas vendidas</a>
       </div>
     </section>
   </main>
@@ -66,14 +67,7 @@
       throw new Error("no existe");
     }
     const t = snap.data();
-
-    // ---------- Imagen de la entrada ----------
-    const blob = await dibujarEntrada(t);
-    const archivo = new File([blob], `entrada-${codigo}.png`, { type: "image/png" });
-    const urlImg = URL.createObjectURL(blob);
-    $("entrada-img").src = urlImg;
-    $("btn-descargar").href = urlImg;
-    $("btn-descargar").download = `entrada-BACS-${codigo}.png`;
+    $("contenido").hidden = false;
 
     $("codigo").textContent = formatearCodigo(codigo);
     $("estado").textContent = t.validada
@@ -98,26 +92,7 @@
       `🎟️ Código: *${formatearCodigo(codigo)}*\n` +
       `Enseña el código QR en la entrada. ¡Te esperamos!`;
 
-    // ---------- Botones ----------
-    if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
-      $("btn-compartir").hidden = false;
-      $("btn-compartir").onclick = async () => {
-        try {
-          await navigator.share({ files: [archivo], text: mensaje });
-        } catch (e) {
-          if (e.name !== "AbortError") toast("No se pudo compartir", "error");
-        }
-      };
-    }
-
-    $("btn-copiar-img").onclick = async () => {
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        toast("Imagen copiada. Pégala en WhatsApp.");
-      } catch {
-        toast("Tu navegador no permite copiar imágenes. Mantén pulsada la imagen o descárgala.", "error");
-      }
-    };
+    // ---------- Botones de texto (no dependen de la imagen) ----------
 
     $("btn-copiar-txt").onclick = async () => {
       try {
@@ -132,6 +107,45 @@
     if (tel) {
       $("btn-wa").hidden = false;
       $("btn-wa").href = `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}`;
+    }
+
+    // ---------- Imagen (si falla, el resto de la página sigue funcionando) ----------
+    $("btn-copiar-img").hidden = true;
+    $("btn-descargar").hidden = true;
+    try {
+      const blob = await dibujarEntrada(t);
+      const archivo = new File([blob], `entrada-BACS-${codigo}.png`, { type: "image/png" });
+      const urlImg = URL.createObjectURL(blob);
+      $("entrada-img").src = urlImg;
+      $("entrada-img").hidden = false;
+      $("img-generando").hidden = true;
+      $("btn-descargar").href = urlImg;
+      $("btn-descargar").download = archivo.name;
+      $("btn-descargar").hidden = false;
+      $("btn-copiar-img").hidden = false;
+
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        $("btn-compartir").hidden = false;
+        $("btn-compartir").onclick = async () => {
+          try {
+            await navigator.share({ files: [archivo], text: mensaje });
+          } catch (e) {
+            if (e.name !== "AbortError") toast("No se pudo compartir", "error");
+          }
+        };
+      }
+
+      $("btn-copiar-img").onclick = async () => {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          toast("Imagen copiada. Pégala en WhatsApp.");
+        } catch {
+          toast("Tu navegador no permite copiar imágenes. Mantén pulsada la imagen o descárgala.", "error");
+        }
+      };
+    } catch (e) {
+      console.error("Error generando la imagen", e);
+      $("img-generando").textContent = "No se pudo generar la imagen del QR. Puedes enviar el código con «Copiar mensaje».";
     }
 
     // España por defecto: 9 dígitos empezando por 6/7/8/9 -> +34
