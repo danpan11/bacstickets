@@ -36,7 +36,7 @@
   </main>
 
   <script type="module">
-    import { requireUser, db, EVENTO, generarCodigo } from "./js/app.js";
+    import { requireUser, db, EVENTO, generarCodigo, conTiempoLimite } from "./js/app.js";
     import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const perfil = await requireUser();
@@ -56,9 +56,9 @@
         let codigo;
         for (let i = 0; i < 5; i++) {
           codigo = generarCodigo();
-          if (!(await getDoc(doc(db, "tickets", codigo))).exists()) break;
+          if (!(await conTiempoLimite(getDoc(doc(db, "tickets", codigo)))).exists()) break;
         }
-        await setDoc(doc(db, "tickets", codigo), {
+        await conTiempoLimite(setDoc(doc(db, "tickets", codigo), {
           codigo,
           nombre: form.nombre.value.trim(),
           telefono: form.telefono.value.trim(),
@@ -71,11 +71,15 @@
           validada: false,
           validadaPor: null,
           validadaEn: null,
-        });
+        }));
         location.href = `entrada.html?c=${codigo}&nueva=1`;
       } catch (ex) {
         console.error(ex);
-        err.textContent = "No se pudo guardar la venta. Revisa la conexión e inténtalo de nuevo.";
+        err.textContent = ex.code === "timeout"
+          ? "La base de datos no responde. Revisa la conexión (prueba sin VPN o con datos móviles) y mira en \"Ver todas las ventas\" si se guardó antes de repetirla."
+          : ex.code === "permission-denied"
+            ? "Permiso denegado al guardar (error: permission-denied). Revisa las reglas de Firestore y tu documento en \"users\"."
+            : `No se pudo guardar la venta (error: ${ex.code || ex.message}).`;
         err.hidden = false;
         btn.disabled = false;
         btn.textContent = "Generar entrada";

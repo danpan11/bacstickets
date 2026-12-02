@@ -1,13 +1,23 @@
 // Código compartido por todas las páginas
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, EVENTO, DOMINIO_USUARIOS } from "./config.js";
 
 export { EVENTO, firebaseConfig };
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+// Long polling: funciona en redes con proxy/VPN o bloqueadores que cortan
+// la conexión en streaming (síntoma: las escrituras se quedan colgadas).
+export const db = initializeFirestore(app, { experimentalForceLongPolling: true });
+
+// Rechaza si la promesa tarda demasiado, para mostrar un error en vez de colgarse
+export function conTiempoLimite(promesa, ms = 15000) {
+  return Promise.race([
+    promesa,
+    new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { code: "timeout" })), ms)),
+  ]);
+}
 
 // ---------- Usuarios ----------
 export const normalizarUsuario = (u) => String(u || "").trim().toLowerCase();
